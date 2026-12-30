@@ -43,7 +43,7 @@ object Form6: TForm6
     Top = 40
     Width = 728
     Anchors = [akTop, akLeft, akRight]
-    Caption = '/\  | \/'
+    Caption = 'Swap source and target'
     TabOrder = 0
     OnClick = Button1Click
   end
@@ -63,7 +63,7 @@ object Form6: TForm6
     Top = 168
     Width = 728
     Anchors = [akTop, akLeft, akRight]
-    Caption = 'Scan and create report..'
+    Caption = 'Scan and create report ..'
     TabOrder = 2
     OnClick = Button2Click
   end
@@ -127,8 +127,13 @@ object Form6: TForm6
     Top = 99
     Width = 108
     Caption = 'md5 compare'
+    Checked = True
+    State = cbChecked
     TabOrder = 8
-    OnClick = CheckBox2Click
+    OnClick = Edit1Change
+    Hint = 'Compare the content of files, before they are treated as renamed.'#10'If disabled, all files with the same size are treated as equal. This is faster, but may fail.'
+    ParentShowHint = False
+    ShowHint = True
   end
   object CheckBox3: TCheckBox
     Left = 64
@@ -138,7 +143,6 @@ object Form6: TForm6
     Anchors = [akLeft, akBottom]
     Caption = 'Delete empty folders on target when finished'
     TabOrder = 9
-    OnClick = CheckBox2Click
   end
   object Label5: TLabel
     Left = 8
@@ -158,6 +162,7 @@ object Form6: TForm6
     ShowHint = True
     TabOrder = 10
     Text = 'Edit1'
+    OnChange = Edit1Change
   end
   object SaveDialog1: TSaveDialog
     DefaultExt = '.csv'
