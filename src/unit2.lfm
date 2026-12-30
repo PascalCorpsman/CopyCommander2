@@ -25,10 +25,10 @@ object Form2: TForm2
       Height = 16
       Top = 8
       Width = 45
-      Caption = 'Aktual :'
+      Caption = 'Current :'
     end
     object Label2: TLabel
-      Left = 72
+      Left = 80
       Height = 16
       Top = 8
       Width = 40
@@ -50,7 +50,7 @@ object Form2: TForm2
       Caption = 'Speed :'
     end
     object Label4: TLabel
-      Left = 72
+      Left = 80
       Height = 16
       Top = 88
       Width = 40
@@ -119,7 +119,7 @@ object Form2: TForm2
       Height = 25
       Top = 24
       Width = 121
-      Caption = 'Delete Job'
+      Caption = 'Delete selected'
       TabOrder = 0
       OnClick = Button1Click
     end
@@ -148,7 +148,7 @@ object Form2: TForm2
       Height = 22
       Top = 0
       Width = 87
-      Caption = 'keep open'
+      Caption = 'Keep open'
       TabOrder = 3
     end
     object CheckBox2: TCheckBox
@@ -186,6 +186,10 @@ object Form2: TForm2
     Height = 168
     Top = 240
     Width = 193
+    MultiSelect = True
+    MultiSelectStyle = [msControlSelect, msShiftSelect]
+    ReadOnly = True
     TabOrder = 4
+    Options = [tvoAllowMultiselect, tvoAutoItemHeight, tvoHideSelection, tvoKeepCollapsedNodes, tvoReadOnly, tvoShowButtons, tvoShowLines, tvoShowRoot, tvoToolTips, tvoThemedDraw]
   end
 end
