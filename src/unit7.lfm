@@ -1,10 +1,10 @@
 object Form7: TForm7
   Left = 323
-  Height = 564
+  Height = 416
   Top = 107
   Width = 782
   Caption = 'Form7'
-  ClientHeight = 564
+  ClientHeight = 416
   ClientWidth = 782
   Position = poScreenCenter
   LCLVersion = '4.99.0.0'
@@ -12,19 +12,21 @@ object Form7: TForm7
   object Button1: TButton
     Left = 608
     Height = 25
-    Top = 528
+    Top = 380
     Width = 75
     Anchors = [akRight, akBottom]
     Caption = 'OK'
+    Default = True
     ModalResult = 1
     TabOrder = 0
   end
   object Button2: TButton
     Left = 696
     Height = 25
-    Top = 528
+    Top = 380
     Width = 75
     Anchors = [akRight, akBottom]
+    Cancel = True
     Caption = 'Cancel'
     ModalResult = 2
     TabOrder = 1
@@ -34,6 +36,7 @@ object Form7: TForm7
     Height = 201
     Top = 8
     Width = 763
+    Anchors = [akTop, akLeft, akRight]
     Caption = ' File ext association '
     ClientHeight = 184
     ClientWidth = 761
@@ -43,6 +46,7 @@ object Form7: TForm7
       Height = 168
       Top = 8
       Width = 624
+      Anchors = [akTop, akLeft, akRight, akBottom]
       AutoFillColumns = True
       ColCount = 3
       Columns = <      
@@ -73,7 +77,8 @@ object Form7: TForm7
       Left = 640
       Height = 25
       Top = 8
-      Width = 75
+      Width = 108
+      Anchors = [akTop, akRight]
       Caption = 'Add'
       TabOrder = 1
       OnClick = Button3Click
@@ -82,7 +87,8 @@ object Form7: TForm7
       Left = 640
       Height = 25
       Top = 40
-      Width = 75
+      Width = 108
+      Anchors = [akTop, akRight]
       Caption = 'Edit'
       TabOrder = 2
       OnClick = Button4Click
@@ -91,7 +97,8 @@ object Form7: TForm7
       Left = 640
       Height = 25
       Top = 151
-      Width = 75
+      Width = 108
+      Anchors = [akTop, akRight]
       Caption = 'Del'
       TabOrder = 3
       OnClick = Button5Click
@@ -104,5 +111,37 @@ object Form7: TForm7
     Width = 182
     Caption = 'Show hidden files / folders'
     TabOrder = 3
+  end
+  object CheckBox2: TCheckBox
+    Left = 8
+    Height = 22
+    Top = 244
+    Width = 222
+    Caption = 'Ask before deleting files / folders'
+    TabOrder = 4
+  end
+  object CheckBox3: TCheckBox
+    Left = 8
+    Height = 22
+    Top = 272
+    Width = 380
+    Caption = 'Move deleted files / folders to the recycle bin, if there is one'
+    TabOrder = 5
+  end
+  object CheckBox4: TCheckBox
+    Left = 8
+    Height = 22
+    Top = 300
+    Width = 500
+    Caption = 'Return / double click opens a file (otherwise it copies the file to the other view)'
+    TabOrder = 6
+  end
+  object CheckBox5: TCheckBox
+    Left = 8
+    Height = 22
+    Top = 328
+    Width = 320
+    Caption = 'Show the job window automatically when a job starts'
+    TabOrder = 7
   end
 end

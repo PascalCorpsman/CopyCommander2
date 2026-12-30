@@ -140,8 +140,8 @@ Var
   iqc: integer;
   busy: Boolean;
 Begin
-  iqc := form1.fWorkThread.PendingJobs;
-  busy := form1.fWorkThread.Busy Or form1.fWorkThread.HasQuestions;
+  iqc := form1.PendingJobs;
+  busy := Not form1.AllJobsDone;
   jn := TJSONNode.Create;
   jn.AddObj(TJSONValue.Create('State', specialize ifthen < String > (Busy, '1', '0'), false));
   jn.AddObj(TJSONValue.Create('JobQueueCount', inttostr(iqc), false));
@@ -156,7 +156,7 @@ Var
   files, folders: TJSONArray;
   jn: TJSONNode;
   params: TUriParameters;
-  view, s, fn: String;
+  view, s: String;
   aView: TView;
   i: Integer;
 Begin
@@ -170,7 +170,7 @@ Begin
       s := copy(s, 1, pos(' ', s) - 1);
     End;
     params := ParseQueryParams(s);
-    If lowercase(params[0].Name) = 'view' Then
+    If (high(params) >= 0) And (lowercase(params[0].Name) = 'view') Then
       view := params[0].Value;
   End;
   view := lowercase(view);
@@ -194,21 +194,12 @@ Begin
   jn.AddObj(TJSONNodeObj.Create('folders', folders));
   jn.AddObj(TJSONNodeObj.Create('files', files));
   result := jn;
-  (*
-   * ACHTUNG erstellt wurde das mit TForm1.LoadDir, ändert sich dort was so auch hier!
-   *)
-  For i := 0 To aView.ListView.Items.Count - 1 Do Begin
-    If (aView.ListView.Items[i].Caption = '.') Or
-      (aView.ListView.Items[i].Caption = '[..]') Then Continue;
-    If aView.ListView.Items[i].SubItems[0] = '<DIR>' Then Begin
-      folders.AddObj(TJSONTerminal.Create(aView.ListView.Items[i].Caption));
+  For i := 0 To high(aView.Files) Do Begin
+    If aView.Files[i].IsDir Then Begin
+      folders.AddObj(TJSONTerminal.Create(aView.Files[i].Name));
     End
     Else Begin
-      fn := aView.ListView.Items[i].Caption;
-      If aView.ListView.Items[i].SubItems[0] <> '' Then Begin
-        fn := fn + '.' + aView.ListView.Items[i].SubItems[0];
-      End;
-      files.AddObj(TJSONTerminal.Create(fn));
+      files.AddObj(TJSONTerminal.Create(aView.Files[i].Name));
     End;
   End;
 End;
@@ -263,10 +254,12 @@ Begin
         SkipJobs := lowercase(trim(jv.Value)) = 'true';
       End;
     Except
+      // Ohne Content löst der Server eine Exception aus und beantwortet danach gar nichts mehr
+      result.Content := TextNode('msg', 'Error: invalid value for skipJobs');
       exit;
     End;
   End;
-  If (Not SkipJobs) And form1.fWorkThread.Busy Then Begin
+  If (Not SkipJobs) And (Not form1.AllJobsDone) Then Begin
     result.HTTPCode := 403;
     result.Content := TextNode('status', 'pending jobs, no permission to skip jobs.');
     exit;
@@ -282,6 +275,16 @@ End;
 Function TRestAPIDummy.Job(Sender: TObject; Const aPath: String;
   Const aContent: TJSONObj): TPostResult;
 
+  Function GetValue(Const aName: String): String;
+  Var
+    jo: TJSONObj;
+  Begin
+    jo := Nil;
+    If assigned(aContent) Then jo := aContent.FindPath(aName);
+    If Not (jo Is TJSONValue) Then Raise Exception.Create('Error: "' + aName + '" is missing.');
+    result := TJSONValue(jo).Value;
+  End;
+
 Var
   TargetFolder, Operation, Source, Target: String;
   IsFile: Boolean;
@@ -290,8 +293,8 @@ Begin
   result.HTTPCode := 422;
   result.Content := Nil; // Das löst wenn nicht gesetzt im server eine AV aus, da 422 einen Content bedingt !
   Try
-    Operation := lowercase(TJSONValue(aContent.FindPath('operation')).Value);
-    Source := TJSONValue(aContent.FindPath('source')).Value;
+    Operation := lowercase(GetValue('operation'));
+    Source := GetValue('source');
     isFile := FileExistsUTF8(Source);
     If Not IsFile Then Begin
       If Not DirectoryExistsUTF8(Source) Then Begin
@@ -302,15 +305,19 @@ Begin
     TargetFolder := '';
     If (Operation = 'copy') Or
       (Operation = 'move') Then Begin
-      Target := TJSONValue(aContent.FindPath('target')).Value;
+      Target := GetValue('target');
       If isFile Then Begin
+        // Laut Doku ist target immer ein Verzeichnis, ein Dateiname geht aber auch.
+        If (Target <> '') And (DirectoryExistsUTF8(Target) Or (Target[length(Target)] In AllowDirectorySeparators)) Then Begin
+          Target := IncludeTrailingPathDelimiter(Target) + ExtractFileName(Source);
+        End;
         TargetFolder := ExtractFilePath(Target);
       End
       Else Begin
         TargetFolder := Target;
       End;
       // Primitivster Versuch zu prüfen ob der Job scheitern wird..
-      If Not ForceDirectoriesUTF8(TargetFolder) Then Begin
+      If Not EnsureDirectory(TargetFolder) Then Begin
         result.Content := TextNode('msg', 'Error: unable to create target path.');
         exit;
       End;
@@ -332,7 +339,7 @@ Begin
     Else Begin
       // Die Jobs verlangen dass Verzeichnisse immer mit dem Pathdelim enden !
       source := IncludeTrailingPathDelimiter(source);
-      Target := IncludeTrailingPathDelimiter(Target);
+      If Target <> '' Then Target := IncludeTrailingPathDelimiter(Target);
       Case Operation Of
         'copy': j.JobType := jtCopyDir;
         'move': j.JobType := jtMoveDir;
