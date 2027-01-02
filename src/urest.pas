@@ -1,7 +1,7 @@
 (******************************************************************************)
 (* uRest.pas                                                       11.08.2025 *)
 (*                                                                            *)
-(* Version     : 0.06                                                         *)
+(* Version     : 0.08                                                         *)
 (*                                                                            *)
 (* Author      : Uwe Schächterle (Corpsman)                                   *)
 (*                                                                            *)
@@ -28,6 +28,9 @@
 (*               0.04 - support more detailed post results                    *)
 (*               0.05 - support post with no params                           *)
 (*               0.06 - connected property for TRestClient                    *)
+(*               0.07 - Cleanup and add 202                                   *)
+(*               0.08 - Optional interface parameter for TRestServer.Listen   *)
+(*               0.09 - Decode chunked HTTP message bodies                    *)
 (*                                                                            *)
 (******************************************************************************)
 
@@ -40,11 +43,28 @@ Interface
 Uses
   Classes, SysUtils, lnet, uJSON;
 
+Const
+  // All codes supported by "CodetoHTTPString", new codes must be added there too.
+  HTTP_OK = 200;
+  HTTP_Created = 201;
+  HTTP_Accepted = 202;
+  HTTP_No_Content = 204;
+  HTTP_Not_Modified = 304;
+  HTTP_Bad_Request = 400;
+  HTTP_Unauthorized = 401;
+  HTTP_Forbidden = 403;
+  HTTP_Not_Found = 404;
+  HTTP_Method_Not_Allowed = 405;
+  HTTP_Conflict = 409;
+  HTTP_Unprocessable_Entity = 422;
+  HTTP_Internal_Server_Error = 500;
+  HTTP_Not_Implemented = 501;
+
 Type
 
   TPostResult = Record
     HTTPCode: Integer; // Supported are all in "CodetoHTTPString", if you need more you need to adjust that function !
-    Content: TJSONObj; // If Nil HTTP-Code needs to be 204 or 304 !
+    Content: TJSONObj; // If Nil HTTP-Code needs to be 202, 204 or 304 !
   End;
 
   TOnReceiveHTTPDocument = Procedure(Sender: TObject; Const Header: TStrings; Body: TStrings) Of Object;
@@ -55,13 +75,20 @@ Type
    *)
   TGetHandler = Function(Sender: TObject; Const aPath: String; Const HTTPHeader: tstrings): TJSONobj Of Object;
   TPostHandler = Function(Sender: TObject; Const aPath: String; Const aContent: TJSONObj): TPostResult Of Object;
+  // Return zero to proceed, or an HTTP error before JSON parsing.
+  TPostRequestCheck = Function(Const aMethod: String; Const aHeader: TStrings): Integer Of Object;
 
   TOnGetResultCallback = Procedure(Sender: TObject; Const aPath: String; Const aContent: TJSONObj) Of Object;
   TOnPostResultCallback = Procedure(Sender: TObject; Const aPath: String; aResult: TJSONObj) Of Object;
 
   THTTPReceivingState = (
     rsHeader,
-    rsBody
+    rsBody,
+    rsChunkSize,
+    rsChunkData,
+    rsChunkDataCR,
+    rsChunkDataLF,
+    rsChunkTrailers
     );
 
   { THTTPReceiver }
@@ -72,13 +99,18 @@ Type
     fHeader: TStringList;
     fBody: TStringList; // TODO: Das wäre als TMemoryStream wahrscheinlich Sinnvoller !
     fBodyByteCount: integer;
+    fChunkBytesRemaining: Integer;
     fBodyBuffer: String;
     fActualReceivedLine: String;
+    fHasFramingError: Boolean;
     Procedure Reset;
     Procedure EvaluateReceivedHeader;
+    Procedure ReceiveChunkLine(aData: Byte);
+    Procedure CompleteDocument;
   public
     UserData: Pointer;
     OnReceiveHTTPDocument: TOnReceiveHTTPDocument;
+    Property HasFramingError: Boolean read fHasFramingError;
 
     Constructor Create; virtual;
     Destructor Destroy; override;
@@ -95,6 +127,9 @@ Type
     // Sende / Out Buffer
     OutBuffer: TMemoryStream;
     OutBuffPos: Int64;
+    UseCount: Integer;
+    Detached: Boolean;
+    CloseAfterSend: Boolean;
   End;
 
   PUserData = ^TUserData;
@@ -107,6 +142,7 @@ Type
   TPostPath = Record
     Path: String;
     Handler: TPostHandler;
+    Check: TPostRequestCheck;
   End;
 
   { TRestServer }
@@ -120,6 +156,8 @@ Type
     FOnAccept_Captured: TLSocketEvent;
     FOnDisconnect_Captured: TLSocketEvent;
     FOnError_Captured: TLSocketErrorEvent;
+    FOnReceive_Captured: TLSocketEvent;
+    FOnCanSend_Captured: TLSocketEvent;
 
     fGetPaths: Array Of TGetPath;
     fPostPaths: Array Of TPostPath;
@@ -132,14 +170,19 @@ Type
     Procedure OnReceive(aSocket: TLSocket);
 
     Procedure OnReceiveHTTPDocument(Sender: TObject; Const Header: TStrings; Body: TStrings);
+    Function CheckPostRequest(Const aMethod: String; Const aHeader: TStrings;
+      Const aSocket: TLSocket): Boolean;
 
     Procedure RegisterSocket(aSocket: TLSocket);
     Procedure UnRegisterSocket(aSocket: TLSocket);
+    Procedure FinishSocketUse(aData: PUserData);
+    Procedure FreeSocketData(aData: PUserData);
 
     Procedure HandleGetCommand(Const Header: TStrings; Const aSocket: TLSocket);
     Procedure HandlePostCommand(Const Header, Body: TStrings; Const aSocket: TLSocket);
 
-    Procedure SendResponce(HTTPCode: Integer; Const Body: String; Const aSocket: TLSocket);
+    Procedure SendResponce(HTTPCode: Integer; Const Body: String; Const aSocket: TLSocket;
+      Const aAllowedMethods: String = '');
   public
     (*
      * OnAccept, OnDisconnect, OnError, dürfen von "außen" genutzt werden (indem sie vorher initialisiert werden)
@@ -151,9 +194,11 @@ Type
     Procedure CallAction; // Ruft die Callaction der TCP-Komponente auf (nur notwendig, wenn keine LCL variante verwendet wird.)
 
     Procedure RegisterGetHandler(Const aGetPath: String; Const aHandler: TGetHandler);
-    Procedure RegisterPostHandler(Const aPostPath: String; Const aHandler: TPostHandler);
+    Procedure RegisterPostHandler(Const aPostPath: String; Const aHandler: TPostHandler;
+      Const aCheck: TPostRequestCheck = Nil);
 
-    Function Listen(aPort: integer): Boolean;
+    // aInterface is the local address to listen on, use '127.0.0.1' to accept only connections from the own computer.
+    Function Listen(aPort: integer; Const aInterface: String = LADDR_ANY): Boolean;
     Procedure DisConnect(Const Forced: Boolean);
   End;
 
@@ -295,22 +340,23 @@ Function CodetoHTTPString(code: Integer): String;
 Begin
   result := '';
   Case code Of
-    200: result := '200 OK';
-    201: result := '201 Created';
-    204: result := '204 No Content';
+    HTTP_OK: result := '200 OK';
+    HTTP_Created: result := '201 Created';
+    HTTP_Accepted: result := '202 Accepted';
+    HTTP_No_Content: result := '204 No Content';
 
-    304: result := '304 Not Modified';
+    HTTP_Not_Modified: result := '304 Not Modified';
 
-    400: result := '400 Bad Request';
-    401: result := '401 Unauthorized';
-    403: result := '403 Forbidden';
-    404: result := '404 Not Found';
-    405: result := '405 Method Not Allowed';
-    409: result := '409 Conflict';
-    422: result := '422 Unprocessable Entity';
+    HTTP_Bad_Request: result := '400 Bad Request';
+    HTTP_Unauthorized: result := '401 Unauthorized';
+    HTTP_Forbidden: result := '403 Forbidden';
+    HTTP_Not_Found: result := '404 Not Found';
+    HTTP_Method_Not_Allowed: result := '405 Method Not Allowed';
+    HTTP_Conflict: result := '409 Conflict';
+    HTTP_Unprocessable_Entity: result := '422 Unprocessable Entity';
 
-    500: result := '500 Internal Server Error';
-    501: result := '501 Not Implemented';
+    HTTP_Internal_Server_Error: result := '500 Internal Server Error';
+    HTTP_Not_Implemented: result := '501 Not Implemented';
   Else Begin
       Raise exception.create('CodetoHTTP: Error, unknown code: ' + inttostr(code));
     End;
@@ -328,8 +374,9 @@ Begin
    * Liste aller HTTP-Codes die keinen Content haben dürfen!
    *)
   If (
-    (HTTPCode = 204)
-    Or (HTTPCode = 304)
+    (HTTPCode = HTTP_Accepted)
+    Or (HTTPCode = HTTP_No_Content)
+    Or (HTTPCode = HTTP_Not_Modified)
     ) And (Content) Then Begin
     result := false;
   End;
@@ -341,18 +388,39 @@ Begin
    * folgenden einen Body "verlangt".
    *)
   If (
-    (HTTPCode = 200)
-    Or (HTTPCode = 400)
-    Or (HTTPCode = 404)
-    Or (HTTPCode = 405)
-    Or (HTTPCode = 422)
-    Or (HTTPCode = 501)
+    (HTTPCode = HTTP_OK)
+    Or (HTTPCode = HTTP_Bad_Request)
+    Or (HTTPCode = HTTP_Not_Found)
+    Or (HTTPCode = HTTP_Method_Not_Allowed)
+    Or (HTTPCode = HTTP_Unprocessable_Entity)
+    Or (HTTPCode = HTTP_Not_Implemented)
     ) And (Not Content) Then Begin
     result := false;
   End;
 End;
 
 { THTTPReceiver }
+
+Function TryParseBodySize(Const Value: String; Radix: Integer; Out Size: Integer): Boolean;
+Var
+  C: Char;
+  Digit: Integer;
+Begin
+  Size := 0;
+  If Value = '' Then Exit(False);
+  For C In Value Do Begin
+    Case C Of
+      '0'..'9': Digit := Ord(C) - Ord('0');
+      'a'..'f': Digit := Ord(C) - Ord('a') + 10;
+      'A'..'F': Digit := Ord(C) - Ord('A') + 10;
+    Else
+      Exit(False);
+    End;
+    If (Digit >= Radix) Or (Size > (MaxInt - Digit) Div Radix) Then Exit(False);
+    Size := Size * Radix + Digit;
+  End;
+  Result := True;
+End;
 
 Constructor THTTPReceiver.Create;
 Begin
@@ -377,44 +445,115 @@ Begin
   fBody.Clear;
   fActualReceivedLine := '';
   fBodyByteCount := 0;
+  fChunkBytesRemaining := 0;
+  fBodyBuffer := '';
+  fHasFramingError := False;
 End;
 
 Procedure THTTPReceiver.EvaluateReceivedHeader;
 Var
-  i: Integer;
-  s: String;
+  I, Colon, ContentLength: Integer;
+  Name, Value: String;
+  HasContentLength, Chunked: Boolean;
 Begin
-  // Suchen nach dem Content-Length Eintrag, wenn Vorhanden, dann weiter, sonst Fertig.
-  fBodyByteCount := 0;
-  For i := 0 To fHeader.Count - 1 Do Begin
-    If pos('content-length', LowerCase(fHeader[i])) <> 0 Then Begin
-      s := copy(fHeader[i], pos(':', fHeader[i]) + 1, length(fHeader[i]));
-      fBodyByteCount := strtointdef(trim(s), 0);
-      break;
+  If fHeader.Count = 0 Then Begin
+    fHasFramingError := True;
+    Exit;
+  End;
+  ContentLength := 0;
+  HasContentLength := False;
+  Chunked := False;
+  fActualReceivedLine := '';
+  For I := 1 To fHeader.Count - 1 Do Begin
+    Colon := Pos(':', fHeader[I]);
+    If Colon = 0 Then Continue;
+    Name := Trim(Copy(fHeader[I], 1, Colon - 1));
+    Value := Trim(Copy(fHeader[I], Colon + 1, MaxInt));
+    If SameText(Name, 'Content-Length') Then Begin
+      If HasContentLength Or Not TryParseBodySize(Value, 10, ContentLength) Then Begin
+        fHasFramingError := True;
+        Exit;
+      End;
+      HasContentLength := True;
+    End
+    Else If SameText(Name, 'Transfer-Encoding') Then Begin
+      If Chunked Or Not SameText(Value, 'chunked') Then Begin
+        fHasFramingError := True;
+        Exit;
+      End;
+      Chunked := True;
     End;
   End;
-  If fBodyByteCount = 0 Then Begin
-    If assigned(OnReceiveHTTPDocument) Then Begin
-      OnReceiveHTTPDocument(self, fHeader, fBody);
-    End;
-    reset;
-  End
+  If Chunked And HasContentLength Then Begin
+    fHasFramingError := True;
+    Exit;
+  End;
+  If Chunked Then
+    fHTTPReceivingState := rsChunkSize
+  Else If ContentLength = 0 Then
+    CompleteDocument
   Else Begin
     fHTTPReceivingState := rsBody;
-    // Vor Allokieren des Empfangspuffers ;)
-    setlength(fBodyBuffer, fBodyByteCount);
-    fBodyByteCount := 1;
+    SetLength(fBodyBuffer, ContentLength);
   End;
+End;
+
+Procedure THTTPReceiver.CompleteDocument;
+Begin
+  If Assigned(OnReceiveHTTPDocument) Then Begin
+    fBody.Text := Copy(fBodyBuffer, 1, fBodyByteCount);
+    OnReceiveHTTPDocument(Self, fHeader, fBody);
+  End;
+  Reset;
+End;
+
+Procedure THTTPReceiver.ReceiveChunkLine(aData: Byte);
+Const
+  MaxChunkLineLength = 8192;
+Var
+  Extension, LineLength: Integer;
+Begin
+  fActualReceivedLine := fActualReceivedLine + Chr(aData);
+  LineLength := Length(fActualReceivedLine);
+  If LineLength > MaxChunkLineLength Then Begin
+    fHasFramingError := True;
+    Exit;
+  End;
+  If aData <> 10 Then Exit;
+  If (LineLength < 2) Or (fActualReceivedLine[LineLength - 1] <> #13) Then Begin
+    fHasFramingError := True;
+    Exit;
+  End;
+  SetLength(fActualReceivedLine, LineLength - 2);
+  If fHTTPReceivingState = rsChunkTrailers Then Begin
+    // Trailers are consumed, not merged into the original request headers.
+    If fActualReceivedLine = '' Then CompleteDocument
+    Else If Pos(':', fActualReceivedLine) <= 1 Then fHasFramingError := True;
+  End
+  Else Begin
+    Extension := Pos(';', fActualReceivedLine);
+    If Extension > 0 Then
+      fActualReceivedLine := TrimRight(Copy(fActualReceivedLine, 1, Extension - 1));
+    If Not TryParseBodySize(fActualReceivedLine, 16, fChunkBytesRemaining) Or
+      (fChunkBytesRemaining > MaxInt - fBodyByteCount) Then
+      fHasFramingError := True
+    Else If fChunkBytesRemaining = 0 Then
+      fHTTPReceivingState := rsChunkTrailers
+    Else
+      fHTTPReceivingState := rsChunkData;
+  End;
+  fActualReceivedLine := '';
 End;
 
 Procedure THTTPReceiver.ReceiveByte(aData: Byte);
 Begin
+  If fHasFramingError Then Exit;
   Case fHTTPReceivingState Of
     rsHeader: Begin
         fActualReceivedLine := fActualReceivedLine + chr(aData);
         If length(fActualReceivedLine) >= 2 Then Begin
           // Gemäß Spec ist der Header Vollständig empfangen, sobald eine "Leerzeile" empfangen wurde
-          If (trim(fActualReceivedLine) = '') Then Begin
+          If fActualReceivedLine = CRT Then Begin
             EvaluateReceivedHeader;
             exit;
           End;
@@ -427,15 +566,26 @@ Begin
         End;
       End;
     rsBody: Begin
-        fBodyBuffer[fBodyByteCount] := chr(aData);
-        inc(fBodyByteCount);
-        If fBodyByteCount > length(fBodyBuffer) Then Begin
-          If assigned(OnReceiveHTTPDocument) Then Begin
-            fBody.Text := fBodyBuffer;
-            OnReceiveHTTPDocument(self, fHeader, fBody);
-          End;
-          reset;
-        End;
+        Inc(fBodyByteCount);
+        fBodyBuffer[fBodyByteCount] := Chr(aData);
+        If fBodyByteCount = Length(fBodyBuffer) Then CompleteDocument;
+      End;
+    rsChunkSize, rsChunkTrailers: ReceiveChunkLine(aData);
+    rsChunkData: Begin
+        If fBodyByteCount = Length(fBodyBuffer) Then
+          SetLength(fBodyBuffer, Min(Int64(MaxInt), Max(Int64(1024), Int64(fBodyByteCount) * 2)));
+        Inc(fBodyByteCount);
+        fBodyBuffer[fBodyByteCount] := Chr(aData);
+        Dec(fChunkBytesRemaining);
+        If fChunkBytesRemaining = 0 Then fHTTPReceivingState := rsChunkDataCR;
+      End;
+    rsChunkDataCR: Begin
+        If aData = 13 Then fHTTPReceivingState := rsChunkDataLF
+        Else fHasFramingError := True;
+      End;
+    rsChunkDataLF: Begin
+        If aData = 10 Then fHTTPReceivingState := rsChunkSize
+        Else fHasFramingError := True;
       End;
   End;
 End;
@@ -449,6 +599,8 @@ Begin
   FOnAccept_Captured := fTCPConnection.OnAccept;
   FOnDisconnect_Captured := fTCPConnection.OnDisconnect;
   FOnError_Captured := fTCPConnection.OnError;
+  FOnReceive_Captured := fTCPConnection.OnReceive;
+  FOnCanSend_Captured := fTCPConnection.OnCanSend;
 
   // Einhängen unserer Komponente
   fTCPConnection.OnAccept := @OnAccept;
@@ -467,6 +619,8 @@ Begin
   fTCPConnection.OnAccept := FOnAccept_Captured;
   fTCPConnection.OnDisconnect := FOnDisconnect_Captured;
   fTCPConnection.OnError := FOnError_Captured;
+  fTCPConnection.OnReceive := FOnReceive_Captured;
+  fTCPConnection.OnCanSend := FOnCanSend_Captured;
   fTCPConnection := Nil;
 End;
 
@@ -494,24 +648,27 @@ Var
   Data: Array[0..1023] Of byte;
   send, cnt: Integer;
 Begin
-  If Not (aSocket.ConnectionStatus = scConnected) Then Begin
-    // TODO: hier ein Unregister ?
-    exit;
-  End;
+  If aSocket.ConnectionStatus <> scConnected Then Exit;
   data[0] := 0; // Totaler Quatsch, aber beruhigt den Compiler ;)
   pu := aSocket.UserData;
-  If pu^.OutBuffPos < pu^.OutBuffer.Size Then Begin
+  If Not Assigned(pu) Then Exit;
+  Inc(pu^.UseCount);
+  Try
     pu^.OutBuffer.Position := pu^.OutBuffPos;
-    Repeat
+    While Not pu^.Detached And (pu^.OutBuffPos < pu^.OutBuffer.Size) Do Begin
       cnt := pu^.OutBuffer.Read(data, min(1024, pu^.OutBuffer.Size - pu^.OutBuffPos));
-      If cnt = 0 Then Begin
-        send := 0;
-      End
-      Else Begin
-        send := fTCPConnection.Send(data, cnt, aSocket);
-      End;
-      pu^.OutBuffPos := pu^.OutBuffPos + send;
-    Until (send = 0);
+      If cnt <= 0 Then Break;
+      send := fTCPConnection.Send(data, cnt, aSocket);
+      If send <= 0 Then Break;
+      Inc(pu^.OutBuffPos, send);
+    End;
+    If Not pu^.Detached And pu^.CloseAfterSend And
+      (pu^.OutBuffPos = pu^.OutBuffer.Size) Then Begin
+      UnRegisterSocket(aSocket);
+      aSocket.Disconnect(True);
+    End;
+  Finally
+    FinishSocketUse(pu);
   End;
 End;
 
@@ -527,13 +684,23 @@ Begin
     exit;
   End;
   pu := aSocket.UserData;
-  // Weiter Reichen der Empfangenen Daten an den HTTP Empfänger ..
-  cnt := aSocket.Get(buffer[0], length(buffer));
-  While cnt <> 0 Do Begin
-    For i := 0 To cnt - 1 Do Begin
-      pu^.HTTPReceiver.ReceiveByte(buffer[i]);
+  Inc(pu^.UseCount);
+  Try
+    While Not pu^.Detached And Not pu^.CloseAfterSend Do Begin
+      cnt := aSocket.Get(buffer[0], length(buffer));
+      If (cnt <= 0) Or pu^.Detached Then Break;
+      For i := 0 To cnt - 1 Do Begin
+        pu^.HTTPReceiver.ReceiveByte(buffer[i]);
+        If pu^.Detached Then Break;
+        If pu^.HTTPReceiver.HasFramingError Then Begin
+          pu^.CloseAfterSend := True;
+          SendResponce(HTTP_Bad_Request, '{"error":"Invalid HTTP message framing"}', aSocket);
+          Break;
+        End;
+      End;
     End;
-    cnt := aSocket.Get(buffer[0], length(buffer));
+  Finally
+    FinishSocketUse(pu);
   End;
 End;
 
@@ -546,6 +713,7 @@ Begin
   pu := THTTPReceiver(Sender).UserData;
   // Auslesen des "Commands" aus der 1. Header Zeile
   cmd := uppercase(copy(Header[0], 1, pos(' ', header[0]) - 1));
+  If Not CheckPostRequest(cmd, Header, pu^.Socket) Then Exit;
   Case cmd Of
     'GET': HandleGetCommand(Header, pu^.Socket);
     'POST': HandlePostCommand(Header, Body, pu^.Socket);
@@ -553,7 +721,7 @@ Begin
       // Error, unknown CMD
       // TODO: der Allow Tag ist nun verloren gegangen :/
       SendResponce(
-        405,
+        HTTP_Method_Not_Allowed,
         '{"error": ' + StringToJsonString('Method ' + cmd + ' is not supported for this resource') + '}',
         pu^.Socket
         );
@@ -572,6 +740,31 @@ Begin
   End;
 End;
 
+Function TRestServer.CheckPostRequest(Const aMethod: String; Const aHeader: TStrings;
+  Const aSocket: TLSocket): Boolean;
+Var
+  Route: TPostPath;
+  Path, Allowed: String;
+  Separator, Code: Integer;
+Begin
+  Result := True;
+  Path := Trim(Copy(aHeader[0], Length(aMethod) + 1, MaxInt));
+  Separator := Pos(' ', Path);
+  If Separator > 0 Then SetLength(Path, Separator - 1);
+  Separator := Pos('?', Path);
+  If Separator > 0 Then SetLength(Path, Separator - 1);
+  For Route In fPostPaths Do Begin
+    If Not Assigned(Route.Check) Or Not SameText(Route.Path, Path) Then Continue;
+    Code := Route.Check(aMethod, aHeader);
+    If Code = 0 Then Exit;
+    Allowed := '';
+    If Code = HTTP_Method_Not_Allowed Then Allowed := 'POST';
+    SendResponce(Code, '{"error":' + StringToJsonString(CodetoHTTPString(Code)) + '}',
+      aSocket, Allowed);
+    Exit(False);
+  End;
+End;
+
 Procedure TRestServer.RegisterSocket(aSocket: TLSocket);
 Var
   pu: PUserData;
@@ -582,6 +775,10 @@ Begin
   pu^.HTTPReceiver.UserData := pu;
   pu^.HTTPReceiver.OnReceiveHTTPDocument := @OnReceiveHTTPDocument;
   pu^.OutBuffer := TMemoryStream.Create;
+  pu^.OutBuffPos := 0;
+  pu^.UseCount := 0;
+  pu^.Detached := False;
+  pu^.CloseAfterSend := False;
   aSocket.UserData := pu;
 End;
 
@@ -589,13 +786,26 @@ Procedure TRestServer.UnRegisterSocket(aSocket: TLSocket);
 Var
   pu: PUserData;
 Begin
-  If assigned(aSocket.UserData) Then Begin
+  If Assigned(aSocket) And Assigned(aSocket.UserData) Then Begin
     pu := aSocket.UserData;
-    pu^.HTTPReceiver.Free;
-    pu^.OutBuffer.free;
-    Dispose(pu);
     aSocket.UserData := Nil;
+    // lNet can call OnError synchronously from Send or Get.
+    pu^.Detached := True;
+    If pu^.UseCount = 0 Then FreeSocketData(pu);
   End;
+End;
+
+Procedure TRestServer.FinishSocketUse(aData: PUserData);
+Begin
+  Dec(aData^.UseCount);
+  If aData^.Detached And (aData^.UseCount = 0) Then FreeSocketData(aData);
+End;
+
+Procedure TRestServer.FreeSocketData(aData: PUserData);
+Begin
+  aData^.HTTPReceiver.Free;
+  aData^.OutBuffer.Free;
+  Dispose(aData);
 End;
 
 Procedure TRestServer.HandleGetCommand(Const Header: TStrings;
@@ -619,14 +829,14 @@ Begin
   For i := 0 To high(fGetPaths) Do Begin
     If fGetPaths[i].path = Path Then Begin
       j := fGetPaths[i].Handler(self, Path, Header);
-      SendResponce(200, j.ToString(), aSocket);
+      SendResponce(HTTP_OK, j.ToString(), aSocket);
       j.free;
       exit;
     End;
   End;
   // Fehler code unknown Path ..
   SendResponce(
-    404,
+    HTTP_Not_Found,
     '{"error":' + StringToJsonString('Path ' + Path + ' not found') + '}',
     aSocket
     );
@@ -681,7 +891,7 @@ Begin
     Except
       // Fehler Anfrage nicht Parsbar
       SendResponce(
-        400, '{"error":' + StringToJsonString('Post ' + Path + ' without valid data') + '}',
+        HTTP_Bad_Request, '{"error":' + StringToJsonString('Post ' + Path + ' without valid data') + '}',
         aSocket
         );
       exit;
@@ -706,19 +916,23 @@ Begin
   If assigned(j) Then j.free;
   // Fehler kein Handler definiert
   SendResponce(
-    501,
+    HTTP_Not_Implemented,
     '{"error":' + StringToJsonString('No handler for path ' + Path) + '}',
     aSocket
     );
 End;
 
 Procedure TRestServer.SendResponce(HTTPCode: Integer; Const Body: String;
-  Const aSocket: TLSocket);
+  Const aSocket: TLSocket; Const aAllowedMethods: String);
 Var
   Pu: PUserData;
   Header, res: String;
 Begin
+  pu := aSocket.UserData;
+  If Not Assigned(pu) Then Exit;
   Header := 'HTTP/1.1 ' + CodetoHTTPString(HTTPCode) + CRT;
+  If pu^.CloseAfterSend Then Header := Header + 'Connection: close' + CRT;
+  If aAllowedMethods <> '' Then Header := Header + 'Allow: ' + aAllowedMethods + CRT;
   If Not CheckHTTPCodeAndResultContent(HTTPCode, Body <> '') Then Begin
     Raise exception.create('Error, HTTPCode and body are not compatible, see "CheckHTTPCodeAndResultContent" for more details.');
   End;
@@ -733,11 +947,18 @@ Begin
   End
   Else Begin
     // Bodyless responce
+    (*
+     * The connection stays open, so without Content-Length a client would
+     * read the body until the connection closes (RFC 9112, section 6.3).
+     * 204 and 304 never have a body and must not send Content-Length: 0.
+     *)
+    If (HTTPCode <> HTTP_No_Content) And (HTTPCode <> HTTP_Not_Modified) Then Begin
+      Header := Header + 'Content-Length: 0' + CRT;
+    End;
     res :=
       Header + CRT
       ;
   End;
-  pu := aSocket.UserData;
   pu^.OutBuffer.Clear;
   pu^.OutBuffer.Write(res[1], length(res));
   pu^.OutBuffPos := 0;
@@ -759,21 +980,22 @@ Begin
 End;
 
 Procedure TRestServer.RegisterPostHandler(Const aPostPath: String;
-  Const aHandler: TPostHandler);
+  Const aHandler: TPostHandler; Const aCheck: TPostRequestCheck);
 Begin
   // TODO: Doppelte Pfade via exception verhindern
   setlength(fPostPaths, high(fPostPaths) + 2);
   fPostPaths[high(fPostPaths)].path := Uppercase(aPostPath);
   fPostPaths[high(fPostPaths)].Handler := aHandler;
+  fPostPaths[high(fPostPaths)].Check := aCheck;
 End;
 
-Function TRestServer.Listen(aPort: integer): Boolean;
+Function TRestServer.Listen(aPort: integer; Const aInterface: String): Boolean;
 Begin
   result := false;
   If (fPostPaths = Nil) And (fGetPaths = Nil) Then Begin
     Raise Exception.Create('Error, no path handler set.');
   End;
-  result := fTCPConnection.Listen(aPort);
+  result := fTCPConnection.Listen(aPort, aInterface);
 End;
 
 Procedure TRestServer.DisConnect(Const Forced: Boolean);
@@ -860,6 +1082,7 @@ End;
 
 Procedure TRestClient.OnConnect(aSocket: TLSocket);
 Begin
+  fHTTPReceiver.Reset;
   fStatus := sIdle;
   fConnected := true;
   If assigned(FOnConnect_Captured) Then FOnConnect_Captured(aSocket);
@@ -889,6 +1112,11 @@ Begin
   While cnt <> 0 Do Begin
     For i := 0 To cnt - 1 Do Begin
       fHTTPReceiver.ReceiveByte(buffer[i]);
+      If fHTTPReceiver.HasFramingError Then Begin
+        HandleMessage('Invalid HTTP response framing');
+        aSocket.Disconnect(True);
+        Exit;
+      End;
     End;
     cnt := aSocket.Get(buffer[0], length(buffer));
   End;
@@ -920,28 +1148,28 @@ Var
   j: TJSONObj;
   jp: TJSONParser;
   sa: TStringArray;
+  HTTPCode: Integer;
 Begin
-  // Read HTTP Status , wenn <> 204 -> Body lesen
   sa := Header[0].Split(' ');
-  If (sa[1] = '204') Then Begin
+  HTTPCode := 0;
+  If length(sa) > 1 Then HTTPCode := StrToIntDef(sa[1], 0);
+  If HTTPCode = HTTP_Not_Modified Then Begin
+    HandleMessage('Not Modified');
+    exit;
+  End;
+  // Successful responses without body (e.g. 202 Accepted) have nothing to parse
+  If (HTTPCode = HTTP_No_Content) Or
+    ((HTTPCode >= 200) And (HTTPCode <= 299) And (trim(Body.Text) = '')) Then Begin
     HandleMessage('OK');
     exit;
-  End
-  Else Begin
-    If (sa[1] = '304') Then Begin
-      HandleMessage('Not Modified');
-      exit;
-    End
-    Else Begin
-      jp := TJSONParser.Create;
-      Try
-        j := jp.Parse(Body.Text);
-      Except
-        j := Nil;
-      End;
-      jp.free;
-    End;
   End;
+  jp := TJSONParser.Create;
+  Try
+    j := jp.Parse(Body.Text);
+  Except
+    j := Nil;
+  End;
+  jp.free;
   If Not assigned(j) Then Begin
     HandleMessage('Error, got invalid data.');
     exit;

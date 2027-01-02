@@ -263,8 +263,8 @@ Begin
         If ReplaceCopyByMove Then Begin
           // Die Datei hat ihre Größe Geändert -> Wir faken ein Rename der existierenden auf die neue
           // So wird die Datenbank aktualisiert ohne dass gelöscht /geadded werden muss..
-          AddToDelList(s);
-          AddToCopyList(d);
+          AddToDelList(d);
+          AddToCopyList(s);
           AddToMoveList(DelListCnt - 1, CopyListCnt - 1);
           dec(DelListCnt);
           dec(CopyListCnt);
