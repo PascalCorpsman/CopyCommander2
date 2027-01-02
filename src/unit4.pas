@@ -28,15 +28,18 @@ Type
 
   TForm4 = Class(TForm)
     Button1: TButton;
+    Button2: TButton;
     ListBox1: TListBox;
     MenuItem1: TMenuItem;
     PopupMenu1: TPopupMenu;
     Procedure Button1Click(Sender: TObject);
+    Procedure Button2Click(Sender: TObject);
     Procedure FormCreate(Sender: TObject);
     Procedure FormDestroy(Sender: TObject);
     Procedure MenuItem1Click(Sender: TObject);
   private
     Procedure Clear;
+    Procedure Retry(All: Boolean);
   public
     Procedure AddErrorJob(EJ: TErrorJob);
 
@@ -49,7 +52,7 @@ Implementation
 
 {$R *.lfm}
 
-Uses Unit1;
+Uses Unit1, math;
 
 { TForm4 }
 
@@ -61,7 +64,7 @@ End;
 
 Procedure TForm4.FormCreate(Sender: TObject);
 Begin
-  caption := 'Errorlog..';
+  caption := 'Errorlog';
 End;
 
 Procedure TForm4.FormDestroy(Sender: TObject);
@@ -69,11 +72,34 @@ Begin
   Clear;
 End;
 
+Procedure TForm4.Button2Click(Sender: TObject);
+Begin
+  Retry(true);
+  Close;
+End;
+
 Procedure TForm4.MenuItem1Click(Sender: TObject);
 Begin
-  If listbox1.ItemIndex <> -1 Then Begin
-    form1.AddToJobQueue(TJob(ListBox1.Items.Objects[listbox1.ItemIndex]));
-    ListBox1.Items.Delete(listbox1.ItemIndex);
+  Retry(false);
+End;
+
+(*
+ * Trägt alle bzw. nur die Angewählten Jobs noch mal in die Warteschlange ein
+ *)
+
+Procedure TForm4.Retry(All: Boolean);
+Var
+  i: Integer;
+Begin
+  i := 0;
+  While i < ListBox1.Items.Count Do Begin
+    If All Or ListBox1.Selected[i] Then Begin
+      form1.AddToJobQueue(TJob(ListBox1.Items.Objects[i]));
+      ListBox1.Items.Delete(i);
+    End
+    Else Begin
+      inc(i);
+    End;
   End;
 End;
 
@@ -90,7 +116,9 @@ End;
 
 Procedure TForm4.AddErrorJob(EJ: TErrorJob);
 Begin
-  ListBox1.AddItem(ej.ErrorMessage + ': ' + ej.Job.Source, ej.Job);
+  ListBox1.AddItem(ej.ErrorMessage.TrimRight(['.']) + ': ' + ej.Job.Source, ej.Job);
+  // Lange Pfade soll man auch bis zum Ende lesen können
+  ListBox1.ScrollWidth := max(ListBox1.ScrollWidth, Canvas.TextWidth(ListBox1.Items[ListBox1.Items.Count - 1]) + 16);
   If Visible Then Begin
     BringToFront;
   End

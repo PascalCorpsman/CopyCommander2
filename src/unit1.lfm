@@ -1,15 +1,16 @@
 object Form1: TForm1
   Left = 323
-  Height = 626
+  Height = 700
   Top = 108
-  Width = 777
+  Width = 1100
   AllowDropFiles = True
   Caption = 'Form1'
-  ClientHeight = 626
-  ClientWidth = 777
+  ClientHeight = 700
+  ClientWidth = 1100
   Constraints.MinHeight = 200
   Constraints.MinWidth = 400
   Position = poScreenCenter
+  ShowHint = True
   LCLVersion = '4.99.0.0'
   OnActivate = FormActivate
   OnClose = FormClose
@@ -67,12 +68,24 @@ object Form1: TForm1
           Images = AppIcons
           ImageIndex = 19
           OnClick = btnDirLeftClick
+          Hint = 'Select directory'
         end
+      end
+      object pnlActiveLeft: TPanel
+        Left = 0
+        Height = 4
+        Top = 75
+        Width = 200
+        Align = alTop
+        BevelOuter = bvNone
+        ParentBackground = False
+        ParentColor = False
+        TabOrder = 4
       end
       object ListView1: TListView
         Left = 0
-        Height = 301
-        Top = 75
+        Height = 297
+        Top = 79
         Width = 200
         Align = alClient
         Columns = <        
@@ -83,13 +96,19 @@ object Form1: TForm1
           end        
           item
             Caption = 'Ext'
-            MinWidth = 75
-            Width = 75
+            MinWidth = 50
+            Width = 60
           end        
           item
+            Alignment = taRightJustify
             Caption = 'Size'
             MinWidth = 75
-            Width = 75
+            Width = 85
+          end        
+          item
+            Caption = 'Date'
+            MinWidth = 75
+            Width = 125
           end>
         HideSelection = False
         MultiSelect = True
@@ -101,9 +120,13 @@ object Form1: TForm1
         TabOrder = 1
         ViewStyle = vsReport
         OnColumnClick = ListView1ColumnClick
-        OnKeyDown = ListView1KeyDown
+        OnEnter = ListView1Enter
+        OnKeyDown = ListViewRealKeyDown
+        OnKeyUp = ListViewRealKeyUp
         OnMouseDown = ListView1MouseDown
         OnResize = ListView1Resize
+        OnSelectItem = ListView1SelectItem
+        OnUTF8KeyPress = ListView1UTF8KeyPress
       end
       object StatusBar1: TStatusBar
         Left = 0
@@ -158,7 +181,7 @@ object Form1: TForm1
           TabOrder = 0
           TextHint = 'Directory right'
           OnDblClick = cbDirRightDblClick
-          OnKeyDown = cbDirRightKeyDown
+          OnKeyDown = cbDirLeftKeyDown
           OnKeyPress = cbDirRightKeyPress
           OnSelect = cbDirRightSelect
         end
@@ -171,7 +194,19 @@ object Form1: TForm1
           Images = AppIcons
           ImageIndex = 19
           OnClick = btnDirRightClick
+          Hint = 'Select directory'
         end
+      end
+      object pnlActiveRight: TPanel
+        Left = 0
+        Height = 4
+        Top = 75
+        Width = 195
+        Align = alTop
+        BevelOuter = bvNone
+        ParentBackground = False
+        ParentColor = False
+        TabOrder = 4
       end
       object StatusBar2: TStatusBar
         Left = 0
@@ -186,8 +221,8 @@ object Form1: TForm1
       end
       object ListView2: TListView
         Left = 0
-        Height = 301
-        Top = 75
+        Height = 297
+        Top = 79
         Width = 195
         Align = alClient
         Columns = <        
@@ -198,13 +233,19 @@ object Form1: TForm1
           end        
           item
             Caption = 'Ext'
-            MinWidth = 75
-            Width = 75
+            MinWidth = 50
+            Width = 60
           end        
           item
+            Alignment = taRightJustify
             Caption = 'Size'
             MinWidth = 75
-            Width = 75
+            Width = 85
+          end        
+          item
+            Caption = 'Date'
+            MinWidth = 75
+            Width = 125
           end>
         HideSelection = False
         MultiSelect = True
@@ -215,10 +256,14 @@ object Form1: TForm1
         SmallImages = ImageList1
         TabOrder = 2
         ViewStyle = vsReport
-        OnColumnClick = ListView2ColumnClick
-        OnKeyDown = ListView1KeyDown
+        OnColumnClick = ListView1ColumnClick
+        OnEnter = ListView1Enter
+        OnKeyDown = ListViewRealKeyDown
+        OnKeyUp = ListViewRealKeyUp
         OnMouseDown = ListView1MouseDown
-        OnResize = ListView2Resize
+        OnResize = ListView1Resize
+        OnSelectItem = ListView1SelectItem
+        OnUTF8KeyPress = ListView1UTF8KeyPress
       end
       object Edit2: TEdit
         Left = 104
@@ -230,6 +275,209 @@ object Form1: TForm1
         TabOrder = 3
         Text = 'Edit2'
       end
+    end
+  end
+  object pnlKeys: TPanel
+    Left = 0
+    Height = 34
+    Top = 666
+    Width = 1100
+    Align = alBottom
+    BevelOuter = bvNone
+    ChildSizing.LeftRightSpacing = 4
+    ChildSizing.TopBottomSpacing = 3
+    ChildSizing.HorizontalSpacing = 2
+    ChildSizing.EnlargeHorizontal = crsHomogenousChildResize
+    ChildSizing.EnlargeVertical = crsHomogenousChildResize
+    ChildSizing.ShrinkHorizontal = crsHomogenousChildResize
+    ChildSizing.ShrinkVertical = crsHomogenousChildResize
+    ChildSizing.Layout = cclLeftToRightThenTopToBottom
+    ChildSizing.ControlsPerLine = 10
+    ClientHeight = 34
+    ClientWidth = 1100
+    TabOrder = 1
+    object btnHelp: TSpeedButton
+      Tag = 112
+      Left = 4
+      Height = 28
+      Hint = 'Keyboard and mouse overview'
+      Top = 3
+      Width = 107
+      Caption = 'F1 Help'
+      OnClick = btnCopyClick
+    end
+    object btnRename: TSpeedButton
+      Tag = 113
+      Left = 113
+      Height = 28
+      Hint = 'Rename the selected files / folders'
+      Top = 3
+      Width = 107
+      Caption = 'F2 Rename'
+      Images = AppIcons
+      ImageIndex = 18
+      OnClick = btnCopyClick
+    end
+    object btnCopy: TSpeedButton
+      Tag = 116
+      Left = 222
+      Height = 28
+      Hint = 'Copy the selected files / folders to the other view'
+      Top = 3
+      Width = 107
+      Caption = 'F5 Copy'
+      Images = AppIcons
+      ImageIndex = 6
+      OnClick = btnCopyClick
+    end
+    object btnMove: TSpeedButton
+      Tag = 117
+      Left = 331
+      Height = 28
+      Hint = 'Move the selected files / folders to the other view'
+      Top = 3
+      Width = 107
+      Caption = 'F6 Move'
+      Images = AppIcons
+      ImageIndex = 4
+      OnClick = btnCopyClick
+    end
+    object btnMkDir: TSpeedButton
+      Tag = 118
+      Left = 440
+      Height = 28
+      Hint = 'Create a new folder'
+      Top = 3
+      Width = 107
+      Caption = 'F7 Folder'
+      Images = AppIcons
+      ImageIndex = 9
+      OnClick = btnCopyClick
+    end
+    object btnDelete: TSpeedButton
+      Tag = 119
+      Left = 549
+      Height = 28
+      Hint = 'Delete the selected files / folders, hold Shift to delete permanently'
+      Top = 3
+      Width = 107
+      Caption = 'F8 Delete'
+      Images = AppIcons
+      ImageIndex = 7
+      OnClick = btnCopyClick
+    end
+    object btnDiff: TSpeedButton
+      Tag = -83
+      Left = 658
+      Height = 28
+      Hint = 'Compare both folders, and choose what to copy [CTRL + S]'
+      Top = 3
+      Width = 107
+      Caption = 'Diff'
+      Images = AppIcons
+      ImageIndex = 12
+      OnClick = btnCopyClick
+    end
+    object btnSync: TSpeedButton
+      Tag = -76
+      Left = 767
+      Height = 28
+      Hint = 'Make one folder equal to the other [CTRL + L]'
+      Top = 3
+      Width = 107
+      Caption = 'Sync'
+      Images = AppIcons
+      ImageIndex = 21
+      OnClick = btnCopyClick
+    end
+    object btnJobs: TSpeedButton
+      Left = 876
+      Height = 28
+      Hint = 'Show job window'
+      Top = 3
+      Width = 107
+      Caption = 'Jobs'
+      Images = AppIcons
+      ImageIndex = 10
+      OnClick = MenuItem4Click
+    end
+    object btnSettings: TSpeedButton
+      Left = 985
+      Height = 28
+      Hint = 'Settings'
+      Top = 3
+      Width = 107
+      Caption = 'Settings'
+      Images = AppIcons
+      ImageIndex = 22
+      OnClick = MenuItem27Click
+    end
+  end
+  object pnlJobs: TPanel
+    Left = 0
+    Height = 52
+    Top = 614
+    Width = 1100
+    Align = alBottom
+    ClientHeight = 52
+    ClientWidth = 1100
+    TabOrder = 2
+    Visible = False
+    object lblJobInfo: TLabel
+      Left = 8
+      Height = 16
+      Top = 6
+      Width = 740
+      Anchors = [akTop, akLeft, akRight]
+      AutoSize = False
+      ShowAccelChar = False
+    end
+    object lblJobSpeed: TLabel
+      Left = 420
+      Height = 16
+      Top = 30
+      Width = 328
+      Alignment = taRightJustify
+      Anchors = [akTop, akRight]
+      AutoSize = False
+    end
+    object pbJobs: TProgressBar
+      Left = 8
+      Height = 16
+      Top = 30
+      Width = 400
+      Anchors = [akTop, akLeft, akRight]
+      TabOrder = 0
+    end
+    object btnJobPause: TButton
+      Left = 760
+      Height = 28
+      Top = 12
+      Width = 105
+      Anchors = [akTop, akRight]
+      Caption = 'Pause'
+      TabOrder = 1
+      OnClick = btnJobPauseClick
+    end
+    object btnJobCancel: TButton
+      Left = 872
+      Height = 28
+      Top = 12
+      Width = 105
+      Anchors = [akTop, akRight]
+      Caption = 'Cancel all'
+      TabOrder = 2
+      OnClick = btnJobCancelClick
+    end
+    object btnJobDetails: TButton
+      Left = 984
+      Height = 28
+      Top = 12
+      Width = 105
+      Anchors = [akTop, akRight]
+      Caption = 'Details ..'
+      TabOrder = 3
+      OnClick = MenuItem4Click
     end
   end
   object ImageList1: TImageList
@@ -446,13 +694,14 @@ object Form1: TForm1
       Caption = '-'
     end
     object MenuItem5: TMenuItem
-      Caption = 'Reload directory [CTRL +R]'
+      Caption = 'Reload directory [CTRL + R]'
       ImageIndex = 5
       OnClick = MenuItem5Click
     end
     object MenuItem1: TMenuItem
       Caption = 'Rename [F2]'
       ImageIndex = 18
+      OnClick = MenuItem1Click
     end
     object MenuItem2: TMenuItem
       Caption = 'Copy -> [F5]'
@@ -470,7 +719,7 @@ object Form1: TForm1
       OnClick = MenuItem15Click
     end
     object MenuItem6: TMenuItem
-      Caption = 'Delete [F8]'
+      Caption = 'Delete [F8, Del]'
       ImageIndex = 7
       OnClick = MenuItem6Click
     end
@@ -483,7 +732,7 @@ object Form1: TForm1
       OnClick = MenuItem12Click
     end
     object MenuItem4: TMenuItem
-      Caption = 'Show Progress window'
+      Caption = 'Show job window'
       ImageIndex = 10
       OnClick = MenuItem4Click
     end
@@ -522,13 +771,14 @@ object Form1: TForm1
       Caption = '-'
     end
     object MenuItem7: TMenuItem
-      Caption = 'Reload directory [CTRL +R]'
+      Caption = 'Reload directory [CTRL + R]'
       ImageIndex = 5
       OnClick = MenuItem7Click
     end
     object MenuItem18: TMenuItem
       Caption = 'Rename [F2]'
       ImageIndex = 18
+      OnClick = MenuItem18Click
     end
     object MenuItem8: TMenuItem
       Caption = 'Copy <- [F5]'
@@ -546,7 +796,7 @@ object Form1: TForm1
       OnClick = MenuItem17Click
     end
     object MenuItem9: TMenuItem
-      Caption = 'Delete [F8]'
+      Caption = 'Delete [F8, Del]'
       ImageIndex = 7
       OnClick = MenuItem9Click
     end
@@ -559,7 +809,7 @@ object Form1: TForm1
       OnClick = MenuItem12Click
     end
     object MenuItem11: TMenuItem
-      Caption = 'Show Progress window'
+      Caption = 'Show job window'
       ImageIndex = 10
       OnClick = MenuItem4Click
     end
@@ -577,7 +827,7 @@ object Form1: TForm1
     Left = 120
     Top = 160
     object mnCreateShortcutL: TMenuItem
-      Caption = 'Add actual folder as shortcut button'
+      Caption = 'Add current folder as shortcut button'
       ImageIndex = 1
       OnClick = mnCreateShortcutLClick
     end
@@ -597,7 +847,7 @@ object Form1: TForm1
     Left = 320
     Top = 160
     object mnCreateShortcutR: TMenuItem
-      Caption = 'Add actual folder as shortcut button'
+      Caption = 'Add current folder as shortcut button'
       ImageIndex = 1
       OnClick = mnCreateShortcutRClick
     end
@@ -963,6 +1213,12 @@ object Form1: TForm1
     Timeout = 0
     ReuseAddress = True
     Left = 512
+    Top = 88
+  end
+  object tmUpdate: TTimer
+    Interval = 100
+    OnTimer = tmUpdateTimer
+    Left = 232
     Top = 88
   end
 end

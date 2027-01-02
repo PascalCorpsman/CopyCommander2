@@ -131,7 +131,7 @@ Creates a new job to copy, move, or delete files/folders.
 |-------|------|----------|-------------|
 | `operation` | string | Yes | Type of operation: "copy", "move", "delete" or "delete_empty_subfolders" |
 | `source` | string | Yes | Source file or directory path |
-| `target` | string | Conditional | Target directory path (required for "copy" and "move", ignored for "delete" or "delete_empty_subfolders") |
+| `target` | string | Conditional | Target directory path, for a single file also the complete target file name (required for "copy" and "move", ignored for "delete" or "delete_empty_subfolders") |
 
 ### Example Requests
 

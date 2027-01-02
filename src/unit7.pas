@@ -33,6 +33,10 @@ Type
     Button4: TButton;
     Button5: TButton;
     CheckBox1: TCheckBox;
+    CheckBox2: TCheckBox;
+    CheckBox3: TCheckBox;
+    CheckBox4: TCheckBox;
+    CheckBox5: TCheckBox;
     GroupBox1: TGroupBox;
     StringGrid1: TStringGrid;
     Procedure Button3Click(Sender: TObject);
@@ -54,7 +58,7 @@ Implementation
 
 {$R *.lfm}
 
-Uses unit8;
+Uses unit1, unit8;
 
 { TForm7 }
 
@@ -74,7 +78,11 @@ Begin
     StringGrid1.Cells[2, i + 1] := inifile.ReadString('FileAssociations', 'Params' + inttostr(i), '');
   End;
   StringGrid1.AutoSizeColumns;
-  CheckBox1.Checked := Inifile.ReadBool('General', 'Show_Hidden', false);
+  CheckBox1.Checked := Inifile.ReadBool(iniGeneral, iniShowHidden, false);
+  CheckBox2.Checked := Inifile.ReadBool(iniGeneral, iniConfirmDelete, true);
+  CheckBox3.Checked := Inifile.ReadBool(iniGeneral, iniUseTrash, true);
+  CheckBox4.Checked := Inifile.ReadBool(iniGeneral, iniEnterOpens, false);
+  CheckBox5.Checked := Inifile.ReadBool(iniGeneral, iniAutoShowJobs, false);
 End;
 
 Procedure TForm7.SaveTo(Const Inifile: TIniFile);
@@ -87,7 +95,11 @@ Begin
     inifile.WriteString('FileAssociations', 'cmd' + inttostr(i - 1), StringGrid1.Cells[1, i]);
     inifile.WriteString('FileAssociations', 'Params' + inttostr(i - 1), StringGrid1.Cells[2, i]);
   End;
-  Inifile.WriteBool('General', 'Show_Hidden', CheckBox1.Checked);
+  Inifile.WriteBool(iniGeneral, iniShowHidden, CheckBox1.Checked);
+  Inifile.WriteBool(iniGeneral, iniConfirmDelete, CheckBox2.Checked);
+  Inifile.WriteBool(iniGeneral, iniUseTrash, CheckBox3.Checked);
+  Inifile.WriteBool(iniGeneral, iniEnterOpens, CheckBox4.Checked);
+  Inifile.WriteBool(iniGeneral, iniAutoShowJobs, CheckBox5.Checked);
 End;
 
 Procedure TForm7.Button3Click(Sender: TObject);

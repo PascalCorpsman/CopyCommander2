@@ -1,30 +1,39 @@
 object Form9: TForm9
   Left = 339
-  Height = 156
+  Height = 116
   Top = 118
-  Width = 320
+  Width = 460
   BorderStyle = bsDialog
   Caption = 'Form9'
-  ClientHeight = 156
-  ClientWidth = 320
+  ClientHeight = 116
+  ClientWidth = 460
   Position = poScreenCenter
   LCLVersion = '4.99.0.0'
+  OnCloseQuery = FormCloseQuery
   OnCreate = FormCreate
   object Button1: TButton
     Left = 16
-    Height = 25
-    Top = 120
-    Width = 288
+    Height = 28
+    Top = 76
+    Width = 428
+    Cancel = True
     Caption = 'Abort'
     TabOrder = 0
     OnClick = Button1Click
   end
   object ProgressBar1: TProgressBar
-    Left = 8
-    Height = 104
-    Top = 8
-    Width = 304
+    Left = 16
+    Height = 20
+    Top = 44
+    Width = 428
     TabOrder = 1
+  end
+  object Label1: TLabel
+    Left = 16
+    Height = 16
+    Top = 16
+    Width = 40
+    Caption = 'Label1'
   end
   object Timer1: TTimer
     Enabled = False

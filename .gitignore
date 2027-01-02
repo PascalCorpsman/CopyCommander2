@@ -1,1 +1,7 @@
 release/
+lib/
+*.lps
+*.res
+*.exe
+/src/CopyCommander2
+/tests/test_copyengine
