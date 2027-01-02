@@ -33,7 +33,8 @@ Procedure FreeRestAPI;
 
 Implementation
 
-Uses LazFileUtils, unit1
+Uses Dialogs, LazFileUtils, unit1
+  , lCommon
   , urest
   , uJSON
   , ucopycommander
@@ -65,20 +66,24 @@ Type
   public
     Constructor Create; virtual;
     Destructor Destroy; override;
-    Procedure InitRestAPI(Port: Integer; ZombieMode: Boolean);
+    Function InitRestAPI(Port: Integer; Const BindAddress: String; ZombieMode: Boolean): Boolean;
   End;
 
 Var
   RestAPIDummy: TRestAPIDummy = Nil;
 
 Procedure CheckAndMaybeEnableRestAPI;
+Const
+  RestBindOption = '-restbind=';
 Var
   i: Integer;
   EnableRest: Boolean;
   EnableZombieMode: Boolean;
   RestPort: Integer;
+  RestBindAddress: String;
 Begin
   RestPort := 8080;
+  RestBindAddress := '127.0.0.1';
   EnableRest := false;
   EnableZombieMode := false;
   For i := 1 To ParamCount Do Begin
@@ -87,10 +92,22 @@ Begin
     If pos('-restport=', lowercase(ParamStr(i))) = 1 Then Begin
       RestPort := strtointdef(copy(ParamStr(i), pos('=', ParamStr(i)) + 1, length(ParamStr(i))), 8080);
     End;
+    If lowercase(ParamStr(i)) = '-restbind' Then
+      RestBindAddress := ''
+    Else If pos(RestBindOption, lowercase(ParamStr(i))) = 1 Then
+      RestBindAddress := Trim(Copy(ParamStr(i), Length(RestBindOption) + 1, MaxInt));
   End;
   If EnableRest Then Begin
+    // lNet may otherwise turn an unresolvable address into a wildcard bind.
+    If NetAddrToStr(StrToNetAddr(RestBindAddress)) <> RestBindAddress Then Begin
+      ShowMessage('Error: -restbind requires an IPv4 address. The REST API was not started.');
+      Exit;
+    End;
     RestAPIDummy := TRestAPIDummy.create;
-    RestAPIDummy.InitRestAPI(RestPort, EnableZombieMode);
+    If Not RestAPIDummy.InitRestAPI(RestPort, RestBindAddress, EnableZombieMode) Then Begin
+      FreeRestAPI;
+      ShowMessage(Format('Error: Unable to start the REST API on %s (port %d).', [RestBindAddress, RestPort]));
+    End;
   End;
 End;
 
@@ -114,7 +131,7 @@ Begin
   fServer := Nil;
 End;
 
-Procedure TRestAPIDummy.InitRestAPI(Port: Integer; ZombieMode: Boolean);
+Function TRestAPIDummy.InitRestAPI(Port: Integer; Const BindAddress: String; ZombieMode: Boolean): Boolean;
 Begin
   fServer.RegisterGetHandler('/api/status', @GetStatus);
   fServer.RegisterGetHandler('/api/view/list', @GetViewList);
@@ -124,7 +141,7 @@ Begin
   If ZombieMode Then Begin
     fServer.RegisterPostHandler('/api/zombie/setdir', @Setdir);
   End;
-  fServer.Listen(Port);
+  Result := fServer.Listen(Port, BindAddress);
 End;
 
 Function TRestAPIDummy.TextNode(aName, aText: String): TJSONObj;

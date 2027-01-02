@@ -103,7 +103,14 @@ CopyCommander2 has support for the REST-API, with this support you can utilize C
 | --- | --- |
 | -enablerest | only if set, rest is enabled
 | -restport=\<port> | sets the port of the rest server to \<port> (default is 8080)
+| -restbind=\<address> | sets the local IPv4 address the REST server listens on (default is `127.0.0.1`)
 | -restzombiemode | if set, the "zombie" commands are also enabled 
+
+By default, the REST API is reachable only from the same machine. Using `-restbind`
+with another interface address (or `-restbind=0.0.0.0` for all IPv4 interfaces)
+can expose it to the network. The API has no authentication, and anyone who can
+reach it can submit file jobs, including deletions. Only expose it where access
+is restricted to trusted clients.
 
 To see all supported commands see the [REST](rest.md) documentation
 
